@@ -100,6 +100,8 @@ class ListEntryOut(BaseModel):
     address: str | None
     identifiers: dict[str, Any]
     fetched_at: datetime
+    first_seen_at: datetime
+    deactivated_at: datetime | None
     is_active: bool
 
 
@@ -118,6 +120,27 @@ class IngestionRunOut(BaseModel):
     updated_count: int
     deactivated_count: int
     error_message: str | None
+
+
+class ListEntryChangeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ingestion_run_id: int
+    list_entry_id: int
+    list_source: str
+    source_entry_id: str
+    change_type: str
+    primary_name: str
+    changed_fields: list[str]
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+    changed_at: datetime
+
+
+class ListEntryChangePage(BaseModel):
+    total: int
+    items: list[ListEntryChangeOut]
 
 
 class IngestRequest(BaseModel):

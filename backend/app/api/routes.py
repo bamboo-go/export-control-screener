@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
@@ -25,6 +27,7 @@ from app.models import (
     Counterparty,
     IngestionJobRun,
     ListEntry,
+    ListEntryChange,
     NotificationLog,
     ScreeningDelta,
     ScreeningResult,
@@ -39,6 +42,7 @@ from app.schemas import (
     CounterpartyOut,
     IngestionRunOut,
     IngestRequest,
+    ListEntryChangePage,
     ListEntryOut,
     MatchOut,
     NotificationOut,
@@ -251,12 +255,15 @@ def list_sources(_: Principal = Depends(viewer), db: Session = Depends(get_db)) 
 def list_entries(
     source: str | None = Query(None, max_length=32),
     q: str | None = Query(None, max_length=100),
+    include_inactive: bool = False,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     _: Principal = Depends(viewer),
     db: Session = Depends(get_db),
 ) -> list[ListEntry]:
-    stmt = select(ListEntry).where(ListEntry.is_active.is_(True)).order_by(ListEntry.list_source, ListEntry.id)
+    stmt = select(ListEntry).order_by(ListEntry.list_source, ListEntry.id)
+    if not include_inactive:
+        stmt = stmt.where(ListEntry.is_active.is_(True))
     if source:
         stmt = stmt.where(ListEntry.list_source == source)
     if q:
@@ -267,6 +274,53 @@ def list_entries(
             )
         )
     return list(db.scalars(stmt.limit(limit).offset(offset)).all())
+
+
+CHANGE_TYPES = "^(ADDED|UPDATED|REMOVED|REACTIVATED)$"
+
+
+@router.get("/lists/changes", response_model=ListEntryChangePage)
+def list_entry_changes(
+    source: str | None = Query(None, max_length=32),
+    change_type: str | None = Query(None, pattern=CHANGE_TYPES),
+    run_id: int | None = None,
+    entry_id: int | None = None,
+    q: str | None = Query(None, max_length=100, description="名称（部分一致）またはソース ID（完全一致）"),
+    date_from: date | None = Query(None, description="この日（JST）以降"),
+    date_to: date | None = Query(None, description="この日（JST）まで"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    _: Principal = Depends(viewer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """リストエントリ（対象事業者）単位の登録・更新・削除履歴。全ロール参照可。"""
+    conds = []
+    if source:
+        conds.append(ListEntryChange.list_source == source)
+    if change_type:
+        conds.append(ListEntryChange.change_type == change_type)
+    if run_id is not None:
+        conds.append(ListEntryChange.ingestion_run_id == run_id)
+    if entry_id is not None:
+        conds.append(ListEntryChange.list_entry_id == entry_id)
+    if q:
+        conds.append(
+            or_(
+                ListEntryChange.primary_name.ilike(f"%{_escape_like(q)}%", escape="\\"),
+                ListEntryChange.source_entry_id == q,
+            )
+        )
+    tz = ZoneInfo(get_settings().scheduler_timezone)
+    if date_from:
+        conds.append(ListEntryChange.changed_at >= datetime.combine(date_from, time.min, tz))
+    if date_to:
+        conds.append(ListEntryChange.changed_at < datetime.combine(date_to + timedelta(days=1), time.min, tz))
+
+    total = db.scalar(select(func.count()).select_from(ListEntryChange).where(*conds)) or 0
+    items = db.scalars(
+        select(ListEntryChange).where(*conds).order_by(ListEntryChange.id.desc()).limit(limit).offset(offset)
+    ).all()
+    return {"total": total, "items": list(items)}
 
 
 @router.post("/lists/ingest")

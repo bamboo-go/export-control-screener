@@ -61,7 +61,8 @@ keycloak/realm-screener.json
 
 | テーブル | 主な列 | 備考 |
 |---|---|---|
-| `list_entries` | id, list_source, source_entry_id, primary_name, aliases(JSONB), country, address, identifiers(JSONB), raw_payload(JSONB), fetched_at, identifier_values(text[]), content_hash, is_active | (list_source, source_entry_id) で一意。ソースから消えたエントリは削除せず `is_active=false` |
+| `list_entries` | id, list_source, source_entry_id, primary_name, aliases(JSONB), country, address, identifiers(JSONB), raw_payload(JSONB), fetched_at, identifier_values(text[]), content_hash, is_active, first_seen_at, deactivated_at | (list_source, source_entry_id) で一意。ソースから消えたエントリは削除せず `is_active=false` |
+| `list_entry_changes` | ingestion_run_id, list_entry_id, list_source, source_entry_id, change_type(ADDED/UPDATED/REMOVED/REACTIVATED), primary_name, changed_fields, before, after, changed_at | 対象事業者ごとの登録・更新・削除履歴。追記専用 |
 | `list_entry_names` | entry_id, name_type, original_name, normalized_name, compact_name | `normalized_name` に GIN(gin_trgm_ops) |
 | `ingestion_job_runs` | list_source, trigger, triggered_by, started_at, finished_at, status, 件数×4, error_message | 終了後は変更不可・削除不可（トリガ） |
 | `counterparties` | id, name, aliases, country, address, identifiers, notify_target, internal_note, last_status, last_score, last_screened_at, is_active, updated_at | 削除は論理削除 |
@@ -85,14 +86,29 @@ keycloak/realm-screener.json
    - 国の補正: 一致 +0.05 / 不一致 −0.05（識別子一致には適用しない）
 4. **判定**: `HIGH ≥ 0.85`、`MEDIUM ≥ 0.60`、それ以外 `NONE`（環境変数で変更可）
 
-## 5. 差分検知と通知
+## 5. リストの変更履歴
+
+取込のたびに、前回の状態と比べて対象事業者ごとに 1 行ずつ `list_entry_changes` に記録する。
+
+| 種別 | 記録する条件 | before / after |
+|---|---|---|
+| ADDED（登録） | 初めてソースに現れた | なし / 登録内容 |
+| UPDATED（更新） | 名称・別名・国・住所・識別子のどれかが変わった（`changed_fields` に項目名） | 変更前 / 変更後 |
+| REMOVED（削除） | ソースから消えた。エントリは消さず `is_active=false`、`deactivated_at` に日時 | 削除前 / なし |
+| REACTIVATED（再登録） | 一度消えたエントリが再び現れた | 削除前 / 再登録時 |
+
+- 変化がない取込や、`raw_payload` だけが変わった場合は記録しない。
+- 取込ジョブの件数は「新規」に REACTIVATED を含めて数える。
+- 取込が失敗した場合はトランザクションごと戻るので、履歴も残らない。
+
+## 6. 差分検知と通知
 
 - `NEW_HIT`: 前回の結果になかったエントリが今回 MEDIUM 以上でマッチした（初回のヒットも含む）
 - `ESCALATED`: 判定が悪化した（NONE→MEDIUM/HIGH, MEDIUM→HIGH）
 - 改善と「変化なし」は通知しない。通知は 1 回の実行につき 1 件にまとめ、取引先単位で集約する。
 - 取込が失敗したときは `INGESTION_FAILED` を通知する。
 
-## 6. API
+## 7. API
 
 | Method | Path | 必要ロール |
 |---|---|---|
@@ -105,13 +121,14 @@ keycloak/realm-screener.json
 | GET/POST/PUT | `/api/counterparties[/{id}]` | viewer / operator |
 | DELETE | `/api/counterparties/{id}`（論理削除） | admin |
 | GET | `/api/counterparties/{id}/results` | viewer |
-| GET | `/api/lists/sources`, `/api/lists/entries`, `/api/lists/jobs` | viewer |
+| GET | `/api/lists/sources`, `/api/lists/entries?include_inactive=`, `/api/lists/jobs` | viewer |
+| GET | `/api/lists/changes?source=&change_type=&run_id=&entry_id=&q=&date_from=&date_to=` | viewer |
 | POST | `/api/lists/ingest` `{sources?: [...]}` | admin |
 | GET | `/api/notifications` | admin |
 
 OpenAPI: http://localhost:8000/api/docs （`APP_ENV=prod` では非公開）
 
-## 7. 画面
+## 8. 画面
 
-即時スクリーニング / 定期スクリーニング（差分・実行履歴・今すぐ実行）/ 取引先（一覧・登録・編集・無効化）/ リスト取込（ソース・ジョブ履歴・エントリ）/ 照合履歴。
+即時スクリーニング / 定期スクリーニング（差分・実行履歴・今すぐ実行）/ 取引先（一覧・登録・編集・無効化）/ リスト取込（ソース・ジョブ履歴・登録・削除履歴・エントリ）/ 照合履歴。
 ロールが足りない操作のボタンは画面に出さない（最終的な判定は API 側で行う）。

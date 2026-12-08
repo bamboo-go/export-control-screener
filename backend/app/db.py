@@ -68,6 +68,8 @@ def get_db() -> Iterator[Session]:
 #  - 実行履歴テーブル: RUNNING 状態の行のみ 1 回だけ終了状態へ更新可、DELETE 禁止
 _EXTRA_DDL = [
     "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+    # 既存 DB への列追加（create_all は既存テーブルに列を足さないため）
+    "ALTER TABLE list_entries ADD COLUMN IF NOT EXISTS deactivated_at timestamptz",
     "CREATE INDEX IF NOT EXISTS ix_list_entry_names_norm_trgm ON list_entry_names USING gin (normalized_name gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_list_entry_names_compact ON list_entry_names (compact_name)",
     "CREATE INDEX IF NOT EXISTS ix_list_entries_identifier_values ON list_entries USING gin (identifier_values)",
@@ -96,7 +98,7 @@ _EXTRA_DDL = [
     """,
 ]
 
-_APPEND_ONLY_TABLES = ["screening_results", "screening_deltas", "adhoc_screening_logs", "notification_logs"]
+_APPEND_ONLY_TABLES = ["list_entry_changes", "screening_results", "screening_deltas", "adhoc_screening_logs", "notification_logs"]
 _FINISH_ONCE_TABLES = ["ingestion_job_runs", "screening_runs"]
 
 

@@ -105,3 +105,32 @@ export interface AdhocLog {
   top_status: Level;
   executed_at: string;
 }
+
+export type ChangeType = "ADDED" | "UPDATED" | "REMOVED" | "REACTIVATED";
+
+export interface EntrySnapshot {
+  primary_name: string;
+  aliases: string[];
+  country: string | null;
+  address: string | null;
+  identifiers: Record<string, string>;
+}
+
+export interface ListEntryChange {
+  id: number;
+  ingestion_run_id: number;
+  list_entry_id: number;
+  list_source: string;
+  source_entry_id: string;
+  change_type: ChangeType;
+  primary_name: string;
+  changed_fields: string[];
+  before: EntrySnapshot | null;
+  after: EntrySnapshot | null;
+  changed_at: string;
+}
+
+export interface ListEntryChangePage {
+  total: number;
+  items: ListEntryChange[];
+}

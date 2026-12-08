@@ -73,24 +73,33 @@ AUTH_MODE=mock docker compose up -d --build api worker web
    ```
    - 取引先 `GreenLeaf Logistics` に `NEW_HIT` と `ESCALATED`（NONE→HIGH）が記録され、通知が 1 件出ます。
    - 変化がない再実行では通知は出ません。
-4. **取込エラーの通知**
+4. **リストの登録・削除履歴**（全ロールが参照可）
+   ```bash
+   # 元のリストに戻す（Greenleaf が削除される）→ 更新版を再度取り込む（再登録される）
+   docker compose exec worker python -m app.cli ingest --source METI
+   docker compose exec worker python -m app.cli ingest --source METI --file fixtures/lists/updates/meti_end_user_v2.csv
+   ```
+   - 「リスト取込」タブの「登録・削除履歴」に、`METI-SAMPLE-003` の「削除」と「再登録」が日時付きで並びます。
+   - 取込ジョブの行をクリックするとその取込での変更だけに、リストエントリの「履歴」をクリックするとその事業者の変更だけに絞り込めます。
+   - 「削除済みも表示」にチェックを入れると、削除済みのエントリと削除日時も一覧に出ます。
+5. **取込エラーの通知**
    ```bash
    docker compose exec worker python -m app.cli ingest --source METI --file fixtures/lists/updates/broken.csv
    ```
    - 取込は `FAILED` になり、`INGESTION_FAILED` が通知されます。
    - 既存のエントリは変更されません。
-5. **監査テーブルの保護**
+6. **監査テーブルの保護**
    ```bash
    docker compose exec db psql -U screener -c "DELETE FROM adhoc_screening_logs"   # → ERROR: append-only
    ```
-6. **M2M トークン（client_credentials）**
+7. **M2M トークン（client_credentials）**
    ```bash
    source .env
    TOKEN=$(curl -s localhost:8080/realms/screener/protocol/openid-connect/token \
      -d grant_type=client_credentials -d client_id=screener-cli -d client_secret=$KC_CLI_CLIENT_SECRET | jq -r .access_token)
    curl -s localhost:8000/api/me -H "Authorization: Bearer $TOKEN"
    ```
-7. **ユニットテスト**: `docker compose exec api pytest`（61 件）
+8. **テスト**: `docker compose exec api pytest`（63 件。DB 結合テストは専用 DB `screener_test` を作って使う）
 
 ### CLI
 

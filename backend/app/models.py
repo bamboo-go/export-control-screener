@@ -52,6 +52,8 @@ class ListEntry(Base):
     content_hash: Mapped[str] = mapped_column(String(64))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     first_seen_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    # ソースから消えた（削除された）日時。再登録されると NULL に戻る。履歴は list_entry_changes を参照
+    deactivated_at: Mapped[datetime | None] = mapped_column(TS)
     last_ingestion_run_id: Mapped[int | None] = mapped_column(ForeignKey("ingestion_job_runs.id"))
 
     names: Mapped[list[ListEntryName]] = relationship(
@@ -91,6 +93,35 @@ class IngestionJobRun(Base):
     updated_count: Mapped[int] = mapped_column(Integer, default=0)
     deactivated_count: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str | None] = mapped_column(Text)
+
+
+class ListEntryChange(Base):
+    """リストエントリ（対象事業者）単位の変更履歴（追記専用）。
+
+    change_type:
+      ADDED       : 初めてリストに登録された
+      UPDATED     : 名称・別名・国・住所・識別子のいずれかが変わった
+      REMOVED     : ソースから消えた（エントリは削除せず is_active=false）
+      REACTIVATED : 一度消えたエントリが再びソースに現れた
+    """
+
+    __tablename__ = "list_entry_changes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ingestion_run_id: Mapped[int] = mapped_column(ForeignKey("ingestion_job_runs.id"), index=True)
+    list_entry_id: Mapped[int] = mapped_column(ForeignKey("list_entries.id"), index=True)
+    list_source: Mapped[str] = mapped_column(String(32), index=True)
+    source_entry_id: Mapped[str] = mapped_column(String(128))
+    change_type: Mapped[str] = mapped_column(String(16), index=True)
+    primary_name: Mapped[str] = mapped_column(Text)
+    changed_fields: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # 変更前後の主要項目（raw_payload は含めない）
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    changed_at: Mapped[datetime] = mapped_column(TS, server_default=func.now(), index=True)
+
+    # 新規エントリは flush 前に id が無いため relationship 経由で紐付ける
+    list_entry: Mapped[ListEntry] = relationship()
 
 
 # ---------------------------------------------------------------------------

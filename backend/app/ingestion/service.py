@@ -14,12 +14,12 @@ import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select, text, update
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db import session_scope
 from app.ingestion.fetchers.base import FetchError, ListEntryData, ListFetcher
-from app.models import IngestionJobRun, ListEntry, ListEntryName
+from app.models import IngestionJobRun, ListEntry, ListEntryChange, ListEntryName
 from app.notify.notifier import EVENT_INGESTION_FAILED, NotificationEvent, Notifier, dispatch
 from app.sanitize import safe_error_message
 from app.screening.matcher import identifier_values
@@ -56,7 +56,44 @@ def build_names(entry: ListEntry) -> list[ListEntryName]:
     return names
 
 
+CHANGE_ADDED = "ADDED"
+CHANGE_UPDATED = "UPDATED"
+CHANGE_REMOVED = "REMOVED"
+CHANGE_REACTIVATED = "REACTIVATED"
+
+# 変更履歴で比較・保存する項目（raw_payload は大きく比較対象にもしない）
+TRACKED_FIELDS = ("primary_name", "aliases", "country", "address", "identifiers")
+
+
+def entry_snapshot(obj) -> dict:
+    """ListEntry / ListEntryData から追跡対象項目のスナップショットを作る。"""
+    return {
+        "primary_name": obj.primary_name,
+        "aliases": list(obj.aliases or []),
+        "country": obj.country,
+        "address": obj.address,
+        "identifiers": dict(obj.identifiers or {}),
+    }
+
+
+def diff_fields(before: dict, after: dict) -> list[str]:
+    return [f for f in TRACKED_FIELDS if before.get(f) != after.get(f)]
+
+
+def _record(session: Session, run: IngestionJobRun, e: ListEntry, change_type: str,
+            before: dict | None, after: dict | None, fields: list[str]) -> None:
+    session.add(
+        ListEntryChange(
+            ingestion_run_id=run.id, list_entry=e, list_source=run.list_source,
+            source_entry_id=e.source_entry_id, change_type=change_type,
+            primary_name=(after or before or {}).get("primary_name") or e.primary_name,
+            changed_fields=fields, before=before, after=after,
+        )
+    )
+
+
 def _apply_entries(session: Session, run: IngestionJobRun, entries: list[ListEntryData]) -> tuple[int, int, int]:
+    """取込結果を反映し、(登録数, 更新数, 削除数) を返す。登録数には REACTIVATED を含む。"""
     now = datetime.now(UTC)
     existing = {
         e.source_entry_id: e
@@ -69,17 +106,26 @@ def _apply_entries(session: Session, run: IngestionJobRun, entries: list[ListEnt
             raise FetchError(f"duplicate source_entry_id {d.source_entry_id}")
         seen_ids.add(d.source_entry_id)
         h = d.content_hash()
+        after = entry_snapshot(d)
         e = existing.get(d.source_entry_id)
         if e is None:
             e = ListEntry(list_source=run.list_source, source_entry_id=d.source_entry_id)
             session.add(e)
+            change, before, fields = CHANGE_ADDED, None, []
             inserted += 1
-        elif e.content_hash == h and e.is_active:
+        elif e.is_active and e.content_hash == h:
             e.fetched_at = now
             e.last_ingestion_run_id = run.id
             continue
         else:
-            updated += 1
+            before = entry_snapshot(e)
+            fields = diff_fields(before, after)
+            if not e.is_active:
+                change = CHANGE_REACTIVATED
+                inserted += 1
+            else:
+                change = CHANGE_UPDATED
+                updated += 1
         e.primary_name = d.primary_name
         e.aliases = d.aliases
         e.country = d.country
@@ -89,18 +135,25 @@ def _apply_entries(session: Session, run: IngestionJobRun, entries: list[ListEnt
         e.raw_payload = d.raw_payload
         e.content_hash = h
         e.is_active = True
+        e.deactivated_at = None
         e.fetched_at = now
         e.last_ingestion_run_id = run.id
         e.names = build_names(e)
+        # raw_payload だけが変わった場合（追跡項目に差分なし）は履歴を残さない
+        if change != CHANGE_UPDATED or fields:
+            _record(session, run, e, change, before, after, fields)
 
-    missing = [sid for sid, e in existing.items() if sid not in seen_ids and e.is_active]
-    if missing:
-        session.execute(
-            update(ListEntry)
-            .where(ListEntry.list_source == run.list_source, ListEntry.source_entry_id.in_(missing))
-            .values(is_active=False)
-        )
-    return inserted, updated, len(missing)
+    removed = 0
+    for sid, e in existing.items():
+        if sid in seen_ids or not e.is_active:
+            continue
+        e.is_active = False
+        e.deactivated_at = now
+        e.last_ingestion_run_id = run.id
+        snap = entry_snapshot(e)
+        _record(session, run, e, CHANGE_REMOVED, snap, None, [])
+        removed += 1
+    return inserted, updated, removed
 
 
 def run_ingestion(

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, post } from "../api";
 import type { IngestionRun, SourceInfo } from "../types";
 import { Card, ErrorBox, fmt, StatusBadge } from "../ui";
+import ListChanges, { type ChangeFilter } from "./ListChanges";
 
 interface Entry {
   id: number;
@@ -11,6 +12,9 @@ interface Entry {
   aliases: string[];
   country: string | null;
   fetched_at: string;
+  first_seen_at: string;
+  deactivated_at: string | null;
+  is_active: boolean;
 }
 
 export default function Lists({ canIngest }: { canIngest: boolean }) {
@@ -18,6 +22,9 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
   const [jobs, setJobs] = useState<IngestionRun[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [source, setSource] = useState("");
+  const [includeRemoved, setIncludeRemoved] = useState(false);
+  const [changeFilter, setChangeFilter] = useState<ChangeFilter>({});
+  const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +32,9 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
     try {
       setSources(await api<SourceInfo[]>("/lists/sources"));
       setJobs(await api<IngestionRun[]>("/lists/jobs"));
-      setEntries(await api<Entry[]>(`/lists/entries${source ? `?source=${source}` : ""}`));
+      const p = new URLSearchParams({ include_inactive: String(includeRemoved) });
+      if (source) p.set("source", source);
+      setEntries(await api<Entry[]>(`/lists/entries?${p}`));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -33,7 +42,12 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source]);
+  }, [source, includeRemoved]);
+
+  const showChanges = (f: ChangeFilter) => {
+    setChangeFilter(f);
+    document.getElementById("list-changes")?.scrollIntoView({ behavior: "smooth" });
+  };
 
   async function ingest(sources?: string[]) {
     setBusy(true);
@@ -44,6 +58,7 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
       setError((e as Error).message);
     }
     setBusy(false);
+    setReloadKey((k) => k + 1);
     load();
   }
 
@@ -91,7 +106,7 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
           </tbody>
         </table>
       </Card>
-      <Card title="取込ジョブ履歴">
+      <Card title="取込ジョブ履歴（行をクリックすると、その取込での登録・削除を表示）">
         <table>
           <thead>
             <tr>
@@ -110,7 +125,7 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
           </thead>
           <tbody>
             {jobs.map((j) => (
-              <tr key={j.id}>
+              <tr key={j.id} className="clickable" title="この取込での登録・削除を表示" onClick={() => showChanges({ runId: j.id })}>
                 <td>{j.id}</td>
                 <td>{j.list_source}</td>
                 <td className="small">{fmt(j.started_at)}</td>
@@ -131,15 +146,29 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
           </tbody>
         </table>
       </Card>
+      <div id="list-changes">
+        <ListChanges
+          sources={sources.map((s) => s.list_source)}
+          filter={changeFilter}
+          onClearFilter={() => setChangeFilter({})}
+          reloadKey={reloadKey}
+        />
+      </div>
       <Card
         title={`リストエントリ（${entries.length} 件表示）`}
         actions={
-          <select value={source} onChange={(e) => setSource(e.target.value)}>
-            <option value="">全ソース</option>
-            {sources.map((s) => (
-              <option key={s.list_source}>{s.list_source}</option>
-            ))}
-          </select>
+          <span className="filters">
+            <label className="inline">
+              <input type="checkbox" checked={includeRemoved} onChange={(e) => setIncludeRemoved(e.target.checked)} />
+              削除済みも表示
+            </label>
+            <select value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="">全ソース</option>
+              {sources.map((s) => (
+                <option key={s.list_source}>{s.list_source}</option>
+              ))}
+            </select>
+          </span>
         }
       >
         <table>
@@ -149,12 +178,16 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
               <th>ID</th>
               <th>名称 / 別名</th>
               <th>国</th>
-              <th>取得日時</th>
+              <th>状態</th>
+              <th>初回登録</th>
+              <th>削除日時</th>
+              <th>最終取得</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {entries.map((e) => (
-              <tr key={e.id}>
+              <tr key={e.id} className={e.is_active ? "" : "removed"}>
                 <td>{e.list_source}</td>
                 <td className="small">{e.source_entry_id}</td>
                 <td>
@@ -162,7 +195,18 @@ export default function Lists({ canIngest }: { canIngest: boolean }) {
                   {e.aliases.length > 0 && <div className="muted small">{e.aliases.join(" / ")}</div>}
                 </td>
                 <td>{e.country || "-"}</td>
+                <td>{e.is_active ? <span className="badge change-ADDED">掲載中</span> : <span className="badge change-REMOVED">削除済</span>}</td>
+                <td className="small">{fmt(e.first_seen_at)}</td>
+                <td className="small">{fmt(e.deactivated_at)}</td>
                 <td className="small">{fmt(e.fetched_at)}</td>
+                <td>
+                  <button
+                    className="link"
+                    onClick={() => showChanges({ entryId: e.id, entryLabel: `${e.list_source} ${e.source_entry_id} ${e.primary_name}` })}
+                  >
+                    履歴
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

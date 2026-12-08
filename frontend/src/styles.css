@@ -59,3 +59,13 @@ input, textarea, select { width: 100%; padding: 6px 8px; border: 1px solid var(-
 .info { background: #e0ecff; color: #1f3d7a; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; }
 .warn-banner { background: #fff1d6; color: #7a4b00; padding: 6px 20px; font-size: 12px; }
 .ai { color: #5b3fa8; white-space: pre-wrap; }
+.change-ADDED { background: #e3f4e4; color: var(--none); }
+.change-UPDATED { background: #e0ecff; color: var(--primary); }
+.change-REMOVED { background: #fde0e0; color: var(--high); }
+.change-REACTIVATED { background: #fff1d6; color: var(--medium); }
+tr.removed td { color: var(--muted); }
+.filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.filters > select, .filters > input { width: auto; min-width: 140px; }
+label.inline { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
+label.inline input { width: auto; }
+.pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 8px; }
