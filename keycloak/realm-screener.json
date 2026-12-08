@@ -1,0 +1,135 @@
+{
+  "realm": "screener",
+  "enabled": true,
+  "displayName": "Export Control Screener (PoC)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "roles": {
+    "realm": [
+      { "name": "screener_viewer", "description": "参照のみ" },
+      { "name": "screener_operator", "description": "即時スクリーニング・取引先管理・定期スクリーニング実行" },
+      { "name": "screener_admin", "description": "リスト取込実行・全履歴参照を含む管理者" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "screener-web",
+      "name": "Screener Web UI (SPA)",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${KC_WEB_ORIGIN}/*"],
+      "webOrigins": ["${KC_WEB_ORIGIN}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${KC_WEB_ORIGIN}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-screener-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "screener-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "realm-roles-flat",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "screener-cli",
+      "name": "Screener machine-to-machine client (client_credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_CLI_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audience-screener-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "screener-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "realm-roles-flat",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "viewer",
+      "enabled": true,
+      "email": "viewer@example.com",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Viewer",
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["screener_viewer"]
+    },
+    {
+      "username": "operator",
+      "enabled": true,
+      "email": "operator@example.com",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Operator",
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["screener_operator"]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@example.com",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["screener_admin"]
+    },
+    {
+      "username": "service-account-screener-cli",
+      "enabled": true,
+      "serviceAccountClientId": "screener-cli",
+      "realmRoles": ["screener_operator"]
+    }
+  ]
+}

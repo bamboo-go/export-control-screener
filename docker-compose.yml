@@ -1,0 +1,110 @@
+# 懸念事業者スクリーニング PoC
+#   docker compose up -d --build
+#   UI: http://localhost:3000  / API docs: http://localhost:8000/api/docs  / Keycloak: http://localhost:8080
+# 秘密情報は .env（.env.example をコピー）から読み込む。ポートはローカルホストのみに公開する。
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-dev}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-screener}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-screener}
+  AUTH_MODE: ${AUTH_MODE:-oidc}
+  OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/screener}
+  OIDC_JWKS_URI: ${OIDC_JWKS_URI:-http://keycloak:8080/realms/screener/protocol/openid-connect/certs}
+  OIDC_AUDIENCE: ${OIDC_AUDIENCE:-screener-api}
+  OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:-roles}
+  OIDC_USERNAME_CLAIM: ${OIDC_USERNAME_CLAIM:-preferred_username}
+  MOCK_USER: ${MOCK_USER:-dev-admin}
+  MOCK_ROLES: ${MOCK_ROLES:-screener_admin}
+  CORS_ORIGINS: ${WEB_ORIGIN:-http://localhost:3000}
+  THRESHOLD_HIGH: ${THRESHOLD_HIGH:-0.85}
+  THRESHOLD_MEDIUM: ${THRESHOLD_MEDIUM:-0.60}
+  NOTIFIERS: ${NOTIFIERS:-log}
+  NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
+  NOTIFY_EMAIL_TO: ${NOTIFY_EMAIL_TO:-}
+  AI_ENABLED: ${AI_ENABLED:-false}
+  AI_PROVIDER: ${AI_PROVIDER:-noop}
+  AI_API_KEY: ${AI_API_KEY:-}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-screener}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-screener}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    # PoC: start-dev（内蔵 H2）。本番は `start` + 外部 DB + TLS + 固定ホスト名で運用する。
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:-kcadmin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?set KC_ADMIN_PASSWORD in .env}
+      KC_HTTP_PORT: "8080"
+      KC_HEALTH_ENABLED: "true"
+      # realm-screener.json 内のプレースホルダに展開される
+      KC_DEMO_USER_PASSWORD: ${KC_DEMO_USER_PASSWORD:?set KC_DEMO_USER_PASSWORD in .env}
+      KC_CLI_CLIENT_SECRET: ${KC_CLI_CLIENT_SECRET:?set KC_CLI_CLIENT_SECRET in .env}
+      KC_WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    volumes:
+      - ./keycloak/realm-screener.json:/opt/keycloak/data/import/realm-screener.json:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  api:
+    build: ./backend
+    environment:
+      <<: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *backend-env
+      INGEST_CRON: ${INGEST_CRON:-0 2 * * *}
+      SCREENING_CRON: ${SCREENING_CRON:-30 2 * * *}
+      SCHEDULER_TIMEZONE: ${SCHEDULER_TIMEZONE:-Asia/Tokyo}
+      RUN_ON_STARTUP: ${RUN_ON_STARTUP:-true}
+      SEED_COUNTERPARTIES_ON_STARTUP: ${SEED_COUNTERPARTIES_ON_STARTUP:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    environment:
+      # ブラウザから見た URL（実行時に /config.js として配信）
+      OIDC_AUTHORITY: ${OIDC_ISSUER:-http://localhost:8080/realms/screener}
+      OIDC_CLIENT_ID: ${OIDC_WEB_CLIENT_ID:-screener-web}
+      AUTH_MODE: ${AUTH_MODE:-oidc}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:8080"
+    restart: unless-stopped
+
+volumes:
+  db-data:

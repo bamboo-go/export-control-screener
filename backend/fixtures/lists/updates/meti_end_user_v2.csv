@@ -1,0 +1,4 @@
+id,name,aliases,country,address,identifiers,type_of_wmd
+METI-SAMPLE-001,Sample Aerospace Research Institute,SARI|Sample Aero Research Inst.,KP,"Pyongyang (fictional)",,Missile
+METI-SAMPLE-002,サンプル精密工業株式会社,Sample Seimitsu Kogyo K.K.,IR,"Tehran (fictional)",,Nuclear
+METI-SAMPLE-003,Greenleaf Logistics Pte. Ltd.,Green Leaf Logistics,SG,"1 Example Quay, Singapore (fictional)",,Chemical

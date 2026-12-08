@@ -1,0 +1,12 @@
+[
+  {"name": "EXAMPLE DYNAMICS LIMITED", "aliases": [], "country": "CN", "address": "Shenzhen", "identifiers": {}, "notify_target": "trade-compliance@example.com", "internal_note": "sample: exact match after normalization"},
+  {"name": "Orion Trading", "aliases": [], "country": "AE", "address": "Dubai", "identifiers": {}, "notify_target": "trade-compliance@example.com", "internal_note": "sample: fuzzy (MEDIUM)"},
+  {"name": "Kestrel Petro-Chem Co.", "aliases": [], "country": "IR", "address": null, "identifiers": {}, "notify_target": null, "internal_note": "sample: punctuation variant"},
+  {"name": "東西サンプル電子", "aliases": ["Tozai Electronics"], "country": "中国", "address": "蘇州", "identifiers": {}, "notify_target": null, "internal_note": "sample: CJK alias"},
+  {"name": "ｻﾝﾌﾟﾙ精密工業（株）", "aliases": [], "country": "IR", "address": null, "identifiers": {}, "notify_target": null, "internal_note": "sample: half-width kana + legal form"},
+  {"name": "Bluefin Avionic", "aliases": [], "country": "DE", "address": "Berlin", "identifiers": {}, "notify_target": null, "internal_note": "sample: typo"},
+  {"name": "Sakura Maritime Holdings", "aliases": [], "country": "JP", "address": "Tokyo", "identifiers": {"lei": "5493001SAMPLE0LEI12"}, "notify_target": null, "internal_note": "sample: identifier match"},
+  {"name": "GreenLeaf Logistics", "aliases": [], "country": "SG", "address": "Singapore", "identifiers": {}, "notify_target": "logistics-team@example.com", "internal_note": "sample: becomes hit after meti_end_user_v2.csv"},
+  {"name": "Acme Toys Japan 株式会社", "aliases": ["アクメトイズ"], "country": "JP", "address": "Osaka", "identifiers": {}, "notify_target": null, "internal_note": "sample: clean"},
+  {"name": "Northwind Trading", "aliases": [], "country": "US", "address": "Seattle", "identifiers": {}, "notify_target": null, "internal_note": "sample: clean (shares a word only)"}
+]

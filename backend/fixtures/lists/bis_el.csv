@@ -1,0 +1,5 @@
+id,name,aliases,country,address,identifiers,federal_register_notice
+BIS-SAMPLE-0001,"Example Dynamics Co., Ltd.","Example Dynamics Technology|ExDyn Tech",CN,"100 Sample Road, Shenzhen, CN",registration_no=91440300SAMPLE0001,SAMPLE FR 0001
+BIS-SAMPLE-0002,Northwind Precision Instruments LLC,Northwind PI,RU,"12 Fictional St, Moscow, RU",,SAMPLE FR 0002
+BIS-SAMPLE-0003,Bluefin Avionics GmbH,,DE,"Musterstrasse 1, Berlin, DE",,SAMPLE FR 0003
+BIS-SAMPLE-0004,"Tozai Sample Electronics Co., Ltd.",東西サンプル電子有限公司,CN,"Sample Industrial Park, Suzhou, CN",,SAMPLE FR 0004

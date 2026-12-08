@@ -1,0 +1,21 @@
+{
+  "_note": "Fictional sample data for PoC. Not real sanctions list content.",
+  "entries": [
+    {
+      "id": "EU-SAMPLE-5001",
+      "name": "Volkov Industrial Group JSC",
+      "aliases": ["AO Volkov Industrial Group"],
+      "country": "RU",
+      "address": "Saint Petersburg (fictional)",
+      "identifiers": {"ogrn": "1027700SAMPLE"}
+    },
+    {
+      "id": "EU-SAMPLE-5002",
+      "name": "Crimson Harbor Shipping Ltd",
+      "aliases": [],
+      "country": "HK",
+      "address": "Kowloon (fictional)",
+      "identifiers": {"lei": "5493001SAMPLE0LEI12"}
+    }
+  ]
+}

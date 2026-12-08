@@ -1,0 +1,33 @@
+{
+  "_note": "Fictional sample data for PoC. Not real sanctions list content.",
+  "entries": [
+    {
+      "id": "OFAC-SAMPLE-1001",
+      "name": "Orion Maritime Trading FZE",
+      "aliases": ["Orion Marine Trading", "ORION MARITIME"],
+      "country": "AE",
+      "address": "Jebel Ali Free Zone (fictional)",
+      "identifiers": {"imo": "IMO9990001"},
+      "programs": ["SAMPLE-PROGRAM"]
+    },
+    {
+      "id": "OFAC-SAMPLE-1002",
+      "name": "Kestrel Petrochem Company",
+      "aliases": ["Kestrel Petrochemical Co."],
+      "country": "IR",
+      "address": "Bandar Abbas (fictional)",
+      "identifiers": {},
+      "programs": ["SAMPLE-PROGRAM"]
+    },
+    {
+      "id": "OFAC-SAMPLE-1003",
+      "name": "Ivan SAMPLEOV",
+      "aliases": ["Ivan Sampleoff"],
+      "country": "RU",
+      "address": null,
+      "identifiers": {"passport": "SAMPLE123456"},
+      "programs": ["SAMPLE-PROGRAM"],
+      "entity_type": "individual"
+    }
+  ]
+}
