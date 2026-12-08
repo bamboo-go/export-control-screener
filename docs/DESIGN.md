@@ -110,19 +110,21 @@ keycloak/realm-screener.json
 
 ## 7. API
 
+ロールは `screener_operator`（参照と実務操作）と `screener_admin`（operator の権限に加えて管理操作）の 2 段階。参照専用のロールは設けない。
+
 | Method | Path | 必要ロール |
 |---|---|---|
 | GET | `/api/health` | なし |
-| GET | `/api/me`, `/api/settings` | 認証済み / viewer |
+| GET | `/api/me`, `/api/settings` | 認証済み / operator |
 | POST | `/api/screening/adhoc` | operator |
-| GET | `/api/screening/adhoc-logs` | viewer（admin 以外は自分の実行分のみ） |
+| GET | `/api/screening/adhoc-logs` | operator（admin 以外は自分の実行分のみ） |
 | POST | `/api/screening/periodic/run` | operator |
-| GET | `/api/screening/runs`, `/api/screening/deltas?run_id=` | viewer |
-| GET/POST/PUT | `/api/counterparties[/{id}]` | viewer / operator |
+| GET | `/api/screening/runs`, `/api/screening/deltas?run_id=` | operator |
+| GET/POST/PUT | `/api/counterparties[/{id}]` | operator |
 | DELETE | `/api/counterparties/{id}`（論理削除） | admin |
-| GET | `/api/counterparties/{id}/results` | viewer |
-| GET | `/api/lists/sources`, `/api/lists/entries?include_inactive=`, `/api/lists/jobs` | viewer |
-| GET | `/api/lists/changes?source=&change_type=&run_id=&entry_id=&q=&date_from=&date_to=` | viewer |
+| GET | `/api/counterparties/{id}/results` | operator |
+| GET | `/api/lists/sources`, `/api/lists/entries?include_inactive=`, `/api/lists/jobs` | operator |
+| GET | `/api/lists/changes?source=&change_type=&run_id=&entry_id=&q=&date_from=&date_to=` | operator |
 | POST | `/api/lists/ingest` `{sources?: [...]}` | admin |
 | GET | `/api/notifications` | admin |
 
@@ -130,5 +132,5 @@ OpenAPI: http://localhost:8000/api/docs （`APP_ENV=prod` では非公開）
 
 ## 8. 画面
 
-即時スクリーニング / 定期スクリーニング（差分・実行履歴・今すぐ実行）/ 取引先（一覧・登録・編集・無効化）/ リスト取込（ソース・ジョブ履歴・登録・削除履歴・エントリ）/ 照合履歴。
+即時スクリーニング（STEP 1 正式名称の確認 → STEP 2 支配関係・株主構成の確認 → STEP 3 リスト照合。STEP 1・2 は各自で調べた結果を画面に入力し、生成AI用プロンプトのコピーと回答の貼り付けによる自動入力ができる。STEP 3 は取引先と親会社・株主をまとめて照合する。入力内容は sessionStorage に保持し、サーバーには STEP 3 の照合だけを記録する。文言・参照先・プロンプトは `frontend/src/screening/guide.ts`）/ 定期スクリーニング（差分・実行履歴・今すぐ実行）/ 取引先（一覧・登録・編集・無効化）/ リスト取込（ソース・ジョブ履歴・登録・削除履歴・エントリ）/ 照合履歴。
 ロールが足りない操作のボタンは画面に出さない（最終的な判定は API 側で行う）。

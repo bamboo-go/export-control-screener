@@ -3,7 +3,7 @@
   * `AuthProvider` が Bearer トークンを検証して `Principal` を返す。
   * IdP 固有の差異（issuer / JWKS / audience / ロールのクレーム名）は設定値のみで吸収するため、
     Keycloak → Okta への切替は環境変数の変更で済む（README「Okta への切替ポイント」参照）。
-  * 認可はロール階層: screener_admin ⊃ screener_operator ⊃ screener_viewer
+  * 認可はロール階層: screener_admin ⊃ screener_operator（参照と実務操作。参照専用ロールは設けない）
 """
 
 from __future__ import annotations
@@ -21,10 +21,9 @@ from app.config import Settings
 
 log = logging.getLogger(__name__)
 
-ROLE_VIEWER = "screener_viewer"
 ROLE_OPERATOR = "screener_operator"
 ROLE_ADMIN = "screener_admin"
-_ROLE_LEVEL = {ROLE_VIEWER: 1, ROLE_OPERATOR: 2, ROLE_ADMIN: 3}
+_ROLE_LEVEL = {ROLE_OPERATOR: 1, ROLE_ADMIN: 2}
 
 
 class AuthError(Exception):

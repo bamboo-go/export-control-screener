@@ -79,7 +79,6 @@ export default function App() {
               value={mockIdentity.roles}
               onChange={(e) => setMockIdentity(e.target.value.replace("screener_", "dev-"), e.target.value)}
             >
-              <option value="screener_viewer">mock: viewer</option>
               <option value="screener_operator">mock: operator</option>
               <option value="screener_admin">mock: admin</option>
             </select>

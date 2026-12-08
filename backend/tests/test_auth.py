@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from app.auth.core import (
     ROLE_ADMIN,
     ROLE_OPERATOR,
-    ROLE_VIEWER,
     AuthError,
     MockAuthProvider,
     OidcJwtAuthProvider,
@@ -55,7 +54,7 @@ def test_valid_token(keys):
     p = _provider(pub).authenticate(_token(priv), {})
     assert p.username == "alice"
     assert p.roles == frozenset({"screener_operator"})  # 無関係なロールは無視
-    assert p.has_role(ROLE_VIEWER) and p.has_role(ROLE_OPERATOR) and not p.has_role(ROLE_ADMIN)
+    assert p.has_role(ROLE_OPERATOR) and not p.has_role(ROLE_ADMIN)
 
 
 @pytest.mark.parametrize(
@@ -87,11 +86,13 @@ def test_nested_roles_claim_for_other_idps(keys):
     tok = _token(priv, roles=None, realm_access={"roles": ["screener_admin"]})
     p = _provider(pub, oidc_roles_claim="realm_access.roles").authenticate(tok, {})
     assert p.has_role(ROLE_ADMIN)
-    assert extract_roles({"groups": "screener_viewer"}, "groups") == frozenset({"screener_viewer"})
+    assert extract_roles({"groups": "screener_operator"}, "groups") == frozenset({"screener_operator"})
+    # 廃止した参照専用ロールは無視される（ロールなし扱い）
+    assert extract_roles({"groups": ["screener_viewer"]}, "groups") == frozenset()
 
 
 def test_mock_provider_headers():
-    m = MockAuthProvider(Settings(auth_mode="mock", mock_user="dev", mock_roles="screener_viewer"))
+    m = MockAuthProvider(Settings(auth_mode="mock", mock_user="dev", mock_roles="screener_operator"))
     assert m.authenticate(None, {}).username == "dev"
     p = m.authenticate(None, {"x-mock-user": "bob", "x-mock-roles": "screener_admin,bogus"})
     assert p.username == "bob" and p.roles == frozenset({"screener_admin"})
@@ -121,7 +122,10 @@ def test_api_requires_auth_and_roles(keys):
     assert r.status_code == 401 and r.json() == {"detail": "unauthorized"}
     assert client.get("/api/me", headers={"Authorization": "Bearer garbage"}).status_code == 401
     ok = client.get("/api/me", headers={"Authorization": f"Bearer {_token(priv)}"})
-    assert ok.status_code == 200 and ok.json()["effective_roles"] == [ROLE_VIEWER, ROLE_OPERATOR]
+    assert ok.status_code == 200 and ok.json()["effective_roles"] == [ROLE_OPERATOR]
+    # ロールのないユーザーは参照 API も呼べない
+    norole = _token(priv, roles=["offline_access"])
+    assert client.get("/api/settings", headers={"Authorization": f"Bearer {norole}"}).status_code == 403
     # operator は admin 専用 API を呼べない（DB に触れる前に 403）
     forbidden = client.post("/api/lists/ingest", json={}, headers={"Authorization": f"Bearer {_token(priv)}"})
     assert forbidden.status_code == 403

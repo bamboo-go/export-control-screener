@@ -22,7 +22,7 @@
 | IdP | Keycloak 26（`start-dev`） | PoC なので内蔵 H2 を使用。本番は外部 DB と TLS が必要 |
 | マイグレーション | 起動時に冪等 DDL | PoC を簡単にするため。本番化時は Alembic に移行する |
 | 判定しきい値 | HIGH ≥ 0.85 / MEDIUM ≥ 0.60 | 環境変数で変更できる |
-| 即時スクリーニング | operator 以上 | viewer は参照のみ |
+| ロール | `screener_operator` / `screener_admin` の 2 段階 | 参照専用ロールは設けない。参照と照合などの実務は operator、リスト取込などの管理操作は admin |
 | 定期実行 | 取込 02:00 / スクリーニング 02:30（JST） | `INGEST_CRON` / `SCREENING_CRON` で変更できる |
 
 ## 起動手順
@@ -39,7 +39,7 @@ docker compose up -d --build
 | http://localhost:8000/api/docs | API ドキュメント（OpenAPI） |
 | http://localhost:8080 | Keycloak（管理者: `KC_ADMIN_USER` / `KC_ADMIN_PASSWORD`） |
 
-- **デモユーザー**は `viewer` / `operator` / `admin` の 3 人です。パスワードは共通で `.env` の `KC_DEMO_USER_PASSWORD` です。
+- **デモユーザー**は `operator` / `admin` の 2 人です。パスワードは共通で `.env` の `KC_DEMO_USER_PASSWORD` です。
 - **初回起動時**、`worker` が次の順に処理します: サンプル取引先 10 社を投入 → 全リストを取込 → 定期スクリーニング。
 - **Keycloak の初期設定**は `keycloak/realm-screener.json` を起動時にインポートして作ります（realm / client / ロール / ユーザー）。パスワードと Client Secret は JSON 内の `${...}` プレースホルダに環境変数から展開されるので、ファイルに平文は入りません。
 - **realm を作り直す**場合: `docker compose rm -sf keycloak && docker compose up -d keycloak`
@@ -57,12 +57,15 @@ AUTH_MODE=mock docker compose up -d --build api worker web
 
 1. **ログインと権限**
    - `operator` でログインし、即時スクリーニングを実行します。
-   - `viewer` では照合ボタンが無効で、API を直接呼んでも 403 になります。
+   - `screener_*` ロールのないユーザーは何も操作できず、API を直接呼んでも 403 になります。
    - `admin` だけが「リスト取込」を実行できます。
-2. **即時スクリーニング**: 次の例で表記ゆれが吸収されることを確認できます。
-   - `EXAMPLE DYNAMICS LIMITED`（国 CN）→ BIS_EL と EXACT 一致、HIGH
-   - `ｻﾝﾌﾟﾙ精密工業（株）` → METI と EXACT 一致（半角カナと法人格を正規化）
-   - `Orion Trading`（国 AE）→ OFAC_SDN と FUZZY、MEDIUM
+2. **即時スクリーニング**（STEP 1 → 2 → 3 の順に進める画面）
+   - **STEP 1 正式名称**: 受け取った社名・国・住所を入れ、「プロンプトをコピー」で生成AI用の依頼文をコピーします。AIの回答を「AIの回答を貼り付けて自動入力」に貼ると、正式名称・英語表記・別名などの欄に入ります。
+   - **STEP 2 株主構成**: STEP 1 の正式名称でプロンプトが作られます。回答の「名称 | 国 | 持株比率 | 関係」の行を貼ると、親会社・株主の一覧に入ります。手で行を追加することもできます。
+   - **STEP 3 リスト照合**: 取引先本体（正式名称以外は別名として照合）と親会社・株主が照合対象として並び、1件ずつでも「すべて照合」でも実行できます。照合後に入力を変えると「要再照合」と表示されます。
+   - 入力内容はブラウザのタブを閉じるまで保持されます（sessionStorage）。サーバーに記録されるのは STEP 3 の照合内容と結果だけです。
+   - 手順の文言・参照先サイトの例・プロンプトは `frontend/src/screening/guide.ts` で社内のルールに合わせて書き換えられます。
+   - 照合例: STEP 1 の正式名称に `EXAMPLE DYNAMICS LIMITED`（国 CN）→ HIGH、`ｻﾝﾌﾟﾙ精密工業（株）` → HIGH（半角カナと法人格を正規化）、`Orion Trading`（国 AE）→ MEDIUM。
    - 結果は「照合履歴」タブと `adhoc_screening_logs` テーブルに残ります。
 3. **定期スクリーニングの差分**: リスト更新で新規ヒットが出るシナリオです。
    ```bash
@@ -99,7 +102,7 @@ AUTH_MODE=mock docker compose up -d --build api worker web
      -d grant_type=client_credentials -d client_id=screener-cli -d client_secret=$KC_CLI_CLIENT_SECRET | jq -r .access_token)
    curl -s localhost:8000/api/me -H "Authorization: Bearer $TOKEN"
    ```
-8. **テスト**: `docker compose exec api pytest`（63 件。DB 結合テストは専用 DB `screener_test` を作って使う）
+8. **テスト**: `docker compose exec api pytest`（63 件。DB 結合テストは専用 DB `screener_test` を作って使う）、フロントエンドは `cd frontend && npm test`（6 件。AI回答の読み取りと照合対象の組み立て）
 
 ### CLI
 
@@ -140,7 +143,7 @@ docker compose exec worker python -m app.cli seed-counterparties [--force]
 - **バックエンド**: `app/auth/core.py` の `OidcJwtAuthProvider` が署名(JWKS)・`iss`・`aud`・`exp` を検証します。ロールはドット区切りのパスでも指定できます（例: `realm_access.roles`）。
 - **Okta 側で必要な作業**:
   - リダイレクト URI と CORS の Trusted Origin に UI の URL を登録する
-  - グループ `screener_viewer` / `screener_operator` / `screener_admin` を作る
+  - グループ `screener_operator` / `screener_admin` を作る
 - **M2M**: `screener-cli` に当たる API Services アプリを作り、client_credentials で発行したトークンにロール（groups 等）が載るように設定します。
 
 ## AI 連携の組み込みポイント

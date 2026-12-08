@@ -1,8 +1,7 @@
 """REST API。
 
-権限:
-  viewer   : 参照系すべて
-  operator : + 即時スクリーニング、取引先の登録/更新、定期スクリーニングの手動実行
+権限（2 段階）:
+  operator : 参照系すべて、即時スクリーニング、取引先の登録/更新、定期スクリーニングの手動実行
   admin    : + リスト取込の手動実行、取引先の無効化、全ユーザーの照合履歴・通知履歴の参照
 """
 
@@ -16,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.auth.core import ROLE_ADMIN, ROLE_OPERATOR, ROLE_VIEWER, Principal
+from app.auth.core import ROLE_ADMIN, ROLE_OPERATOR, Principal
 from app.auth.deps import current_principal, require_role
 from app.config import get_settings
 from app.db import get_db
@@ -55,7 +54,6 @@ from app.screening.service import run_adhoc_screening, run_periodic_screening
 
 router = APIRouter(prefix="/api")
 
-viewer = require_role(ROLE_VIEWER)
 operator = require_role(ROLE_OPERATOR)
 admin = require_role(ROLE_ADMIN)
 
@@ -72,7 +70,7 @@ def me(p: Principal = Depends(current_principal)) -> dict[str, Any]:
 
 
 @router.get("/settings")
-def public_settings(_: Principal = Depends(viewer)) -> dict[str, Any]:
+def public_settings(_: Principal = Depends(operator)) -> dict[str, Any]:
     s = get_settings()
     return {
         "threshold_high": s.threshold_high,
@@ -109,7 +107,7 @@ def adhoc_screening(
 def adhoc_logs(
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    p: Principal = Depends(viewer),
+    p: Principal = Depends(operator),
     db: Session = Depends(get_db),
 ) -> list[AdhocScreeningLog]:
     stmt = select(AdhocScreeningLog).order_by(AdhocScreeningLog.id.desc()).limit(limit).offset(offset)
@@ -130,7 +128,7 @@ def periodic_run(p: Principal = Depends(operator)) -> dict[str, Any]:
 
 @router.get("/screening/runs", response_model=list[ScreeningRunOut])
 def screening_runs(
-    limit: int = Query(30, ge=1, le=200), _: Principal = Depends(viewer), db: Session = Depends(get_db)
+    limit: int = Query(30, ge=1, le=200), _: Principal = Depends(operator), db: Session = Depends(get_db)
 ) -> list[ScreeningRun]:
     return list(db.scalars(select(ScreeningRun).order_by(ScreeningRun.id.desc()).limit(limit)).all())
 
@@ -139,7 +137,7 @@ def screening_runs(
 def screening_deltas(
     run_id: int | None = None,
     limit: int = Query(100, ge=1, le=500),
-    _: Principal = Depends(viewer),
+    _: Principal = Depends(operator),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     stmt = (
@@ -164,7 +162,7 @@ def list_counterparties(
     q: str | None = Query(None, max_length=100),
     status: str | None = Query(None, pattern="^(NONE|MEDIUM|HIGH)$"),
     include_inactive: bool = False,
-    _: Principal = Depends(viewer),
+    _: Principal = Depends(operator),
     db: Session = Depends(get_db),
 ) -> list[Counterparty]:
     stmt = select(Counterparty).order_by(Counterparty.id)
@@ -214,7 +212,7 @@ def deactivate_counterparty(cp_id: int, _: Principal = Depends(admin), db: Sessi
 
 @router.get("/counterparties/{cp_id}/results", response_model=list[ScreeningResultOut])
 def counterparty_results(
-    cp_id: int, limit: int = Query(20, ge=1, le=200), _: Principal = Depends(viewer), db: Session = Depends(get_db)
+    cp_id: int, limit: int = Query(20, ge=1, le=200), _: Principal = Depends(operator), db: Session = Depends(get_db)
 ) -> list[ScreeningResult]:
     return list(
         db.scalars(
@@ -228,7 +226,7 @@ def counterparty_results(
 
 # --- リスト取込 ---------------------------------------------------------------
 @router.get("/lists/sources")
-def list_sources(_: Principal = Depends(viewer), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_sources(_: Principal = Depends(operator), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     registry = build_registry(get_settings())
     counts = dict(
         db.execute(
@@ -258,7 +256,7 @@ def list_entries(
     include_inactive: bool = False,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    _: Principal = Depends(viewer),
+    _: Principal = Depends(operator),
     db: Session = Depends(get_db),
 ) -> list[ListEntry]:
     stmt = select(ListEntry).order_by(ListEntry.list_source, ListEntry.id)
@@ -290,7 +288,7 @@ def list_entry_changes(
     date_to: date | None = Query(None, description="この日（JST）まで"),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    _: Principal = Depends(viewer),
+    _: Principal = Depends(operator),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """リストエントリ（対象事業者）単位の登録・更新・削除履歴。全ロール参照可。"""
@@ -337,7 +335,7 @@ def ingest(body: IngestRequest, p: Principal = Depends(admin)) -> list[dict[str,
 
 @router.get("/lists/jobs", response_model=list[IngestionRunOut])
 def ingestion_jobs(
-    limit: int = Query(50, ge=1, le=500), _: Principal = Depends(viewer), db: Session = Depends(get_db)
+    limit: int = Query(50, ge=1, le=500), _: Principal = Depends(operator), db: Session = Depends(get_db)
 ) -> list[IngestionJobRun]:
     return list(db.scalars(select(IngestionJobRun).order_by(IngestionJobRun.id.desc()).limit(limit)).all())
 
