@@ -27,6 +27,6 @@ def setup_logging(level: str = "INFO") -> None:
     handler.addFilter(SecretMaskingFilter())
     root.handlers = [handler]
     root.setLevel(level.upper())
-    for noisy in ("httpx", "httpcore", "apscheduler.executors.default"):
+    for noisy in ("httpx", "httpcore", "apscheduler.executors.default", "fontTools", "weasyprint"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     root._screener_configured = True  # type: ignore[attr-defined]

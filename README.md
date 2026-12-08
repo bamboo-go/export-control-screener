@@ -3,7 +3,7 @@
 各国の懸念事業者リスト（BIS Entity List / OFAC SDN / EU / METI End User List 等）を取り込み、以下の 2 つを行う PoC です。
 
 - 登録取引先の**定期スクリーニング**（差分検知と通知）
-- 画面からの**即時スクリーニング**
+- **取引先調査**（需要者審査に必要な情報の整理、PDFレポート・JSON出力）と、その内容による**リスト照合**
 
 構成は FastAPI、React、PostgreSQL(pg_trgm)、Keycloak(OIDC) で、Docker Compose で起動します。
 
@@ -56,18 +56,22 @@ AUTH_MODE=mock docker compose up -d --build api worker web
 ## 動作確認手順
 
 1. **ログインと権限**
-   - `operator` でログインし、即時スクリーニングを実行します。
+   - `operator` でログインし、取引先調査とリスト照合を行います。
    - `screener_*` ロールのないユーザーは何も操作できず、API を直接呼んでも 403 になります。
    - `admin` だけが「リスト取込」を実行できます。
-2. **即時スクリーニング**（STEP 1 → 2 → 3 の順に進める画面）
-   - **STEP 1 正式名称**: 受け取った社名・国・住所を入れ、「プロンプトをコピー」で生成AI用の依頼文をコピーします。AIの回答を「AIの回答を貼り付けて自動入力」に貼ると、正式名称・英語表記・別名などの欄に入ります。
-   - **STEP 2 株主構成**: STEP 1 の正式名称でプロンプトが作られます。回答の「名称 | 国 | 持株比率 | 関係」の行を貼ると、親会社・株主の一覧に入ります。手で行を追加することもできます。
-   - **STEP 3 リスト照合**: 取引先本体（正式名称以外は別名として照合）と親会社・株主が照合対象として並び、1件ずつでも「すべて照合」でも実行できます。照合後に入力を変えると「要再照合」と表示されます。
-   - 入力内容はブラウザのタブを閉じるまで保持されます（sessionStorage）。サーバーに記録されるのは STEP 3 の照合内容と結果だけです。
-   - 手順の文言・参照先サイトの例・プロンプトは `frontend/src/screening/guide.ts` で社内のルールに合わせて書き換えられます。
-   - 照合例: STEP 1 の正式名称に `EXAMPLE DYNAMICS LIMITED`（国 CN）→ HIGH、`ｻﾝﾌﾟﾙ精密工業（株）` → HIGH（半角カナと法人格を正規化）、`Orion Trading`（国 AE）→ MEDIUM。
-   - 結果は「照合履歴」タブと `adhoc_screening_logs` テーブルに残ります。
-3. **定期スクリーニングの差分**: リスト更新で新規ヒットが出るシナリオです。
+2. **取引先調査**（需要者審査に必要な情報を 1〜7 の順に整理する画面）
+   - 1 基本情報 / 2 事業概要 / 3 沿革 / 4 資本・支配関係 / 5 役員 は**公開情報**です。各セクションの「プロンプトをコピー」で生成AI用の依頼文をコピーし、回答を「回答を貼り付けて自動入力」に貼ると入力欄に入ります。AIには最後に JSON（キーは画面の項目名）で答えてもらいます。基本情報で候補が複数返ってきたときは、反映する企業を選べます。JSON が見つからない場合は「項目名: 値」形式として読み取ります（コピー時に改行が消えていても項目名の位置で区切ります）。
+   - 6 取引内容 / 7 懸念のチェック は**社内情報**です。AI用のプロンプトには一切入りません。チェック項目は「非該当 / 該当 / 未確認」で答え、未回答と区別します。
+   - **人による確認**: 公開情報のセクションには「AIで収集した内容を一次情報で確認しました」のチェックがあり、確認者と日時、確認時点の内容のハッシュ値を記録します。確認後に内容を変えるとチェックは自動で外れます。PDF には確認者・日時、または「未確認」「確認後に変更あり」が載ります。
+   - **PDFレポート出力**: サーバー（WeasyPrint）で A4 の PDF を作ります。末尾の「審査結論・承認」は紙面で記入する空欄です。出力のたびに `report_exports` テーブル（追記専用）に出力者・日時・内容の SHA-256 が残ります。調査内容そのものはサーバーに保存しません。
+   - **JSONで保存 / 読み込む**: 作業途中や完成版を JSON で保存し、後で読み込んで続きを編集できます。入力内容はブラウザのタブを閉じるまで保持されます（sessionStorage）。
+   - 項目の定義（ラベル・AI への指示・公的サイトのリンク）は `backend/app/dossier/definition.py` の 1 か所にあり、画面・プロンプト・PDF に反映されます。
+3. **リスト照合**
+   - 取引先調査の内容から、取引先本体（正式名称以外は別名として照合）・親会社/株主・役員が照合対象として並びます。1件ずつでも「すべて照合」でも実行でき、結果は取引先調査の「8 リスト照合の結果」と PDF に載ります。入力を変えると「要再照合」になり、古い結果は PDF に載りません。
+   - 「名称を直接入力して照合（簡易チェック）」は取引先調査に記録しない単発の照合です。
+   - 照合例: 正式名称に `EXAMPLE DYNAMICS LIMITED`（国 CN）→ HIGH、`ｻﾝﾌﾟﾙ精密工業（株）` → HIGH（半角カナと法人格を正規化）、`Orion Trading`（国 AE）→ MEDIUM。
+   - 照合はすべて「照合履歴」タブと `adhoc_screening_logs` テーブルに残ります。
+4. **定期スクリーニングの差分**: リスト更新で新規ヒットが出るシナリオです。
    ```bash
    # METI リストの更新版を取り込む（Greenleaf Logistics が追加される）
    docker compose exec worker python -m app.cli ingest --source METI --file fixtures/lists/updates/meti_end_user_v2.csv
@@ -76,7 +80,7 @@ AUTH_MODE=mock docker compose up -d --build api worker web
    ```
    - 取引先 `GreenLeaf Logistics` に `NEW_HIT` と `ESCALATED`（NONE→HIGH）が記録され、通知が 1 件出ます。
    - 変化がない再実行では通知は出ません。
-4. **リストの登録・削除履歴**（全ロールが参照可）
+5. **リストの登録・削除履歴**（全ロールが参照可）
    ```bash
    # 元のリストに戻す（Greenleaf が削除される）→ 更新版を再度取り込む（再登録される）
    docker compose exec worker python -m app.cli ingest --source METI
@@ -85,24 +89,24 @@ AUTH_MODE=mock docker compose up -d --build api worker web
    - 「リスト取込」タブの「登録・削除履歴」に、`METI-SAMPLE-003` の「削除」と「再登録」が日時付きで並びます。
    - 取込ジョブの行をクリックするとその取込での変更だけに、リストエントリの「履歴」をクリックするとその事業者の変更だけに絞り込めます。
    - 「削除済みも表示」にチェックを入れると、削除済みのエントリと削除日時も一覧に出ます。
-5. **取込エラーの通知**
+6. **取込エラーの通知**
    ```bash
    docker compose exec worker python -m app.cli ingest --source METI --file fixtures/lists/updates/broken.csv
    ```
    - 取込は `FAILED` になり、`INGESTION_FAILED` が通知されます。
    - 既存のエントリは変更されません。
-6. **監査テーブルの保護**
+7. **監査テーブルの保護**
    ```bash
    docker compose exec db psql -U screener -c "DELETE FROM adhoc_screening_logs"   # → ERROR: append-only
    ```
-7. **M2M トークン（client_credentials）**
+8. **M2M トークン（client_credentials）**
    ```bash
    source .env
    TOKEN=$(curl -s localhost:8080/realms/screener/protocol/openid-connect/token \
      -d grant_type=client_credentials -d client_id=screener-cli -d client_secret=$KC_CLI_CLIENT_SECRET | jq -r .access_token)
    curl -s localhost:8000/api/me -H "Authorization: Bearer $TOKEN"
    ```
-8. **テスト**: `docker compose exec api pytest`（63 件。DB 結合テストは専用 DB `screener_test` を作って使う）、フロントエンドは `cd frontend && npm test`（6 件。AI回答の読み取りと照合対象の組み立て）
+9. **テスト**: `docker compose exec api pytest`（71 件。DB 結合テストは専用 DB `screener_test` を作って使う）、フロントエンドは `cd frontend && npm test`（9 件。AI回答（JSON・項目名形式・改行なし）の読み取り・照合対象の組み立て・確認ハッシュがバックエンドと一致すること）
 
 ### CLI
 
@@ -156,7 +160,7 @@ docker compose exec worker python -m app.cli seed-counterparties [--force]
   - 既定は `false` で、何も送信せずコストも発生しません。
 - **実プロバイダの追加**: `LlmClient.complete(system, payload)` を実装し、`build_ai_advisor()` に分岐を足します。キーは `AI_API_KEY`（SecretStr）から読みます。
 - **呼び出し位置**: `ScreeningEngine._apply_ai()` です。
-  - 即時スクリーニングで MEDIUM 以上の上位 3 件を要約します。
+  - リスト照合で MEDIUM 以上の上位 3 件を要約します。
   - 上位候補のスコア差が 0.05 以内なら曖昧さ評価を行います。
   - 定期バッチではコスト抑制のため呼びません。
 - **ガード**:

@@ -44,6 +44,7 @@ backend/
     screening/engine.py    エンジン（＋AI フック）
     screening/delta.py     差分検知（純粋関数）
     screening/service.py   定期 / 即時スクリーニングのユースケース
+    dossier/               取引先調査: 項目定義（definition.py）、検証・正規化（model.py）、PDF（report.py + templates/）
     ingestion/fetchers/base.py Fetcher 基底・CSV/JSON/HTTP 実装
     ingestion/registry.py  ソースと Fetcher の対応表
     ingestion/service.py   取込（履歴・ロック・安全策）
@@ -132,5 +133,15 @@ OpenAPI: http://localhost:8000/api/docs （`APP_ENV=prod` では非公開）
 
 ## 8. 画面
 
-即時スクリーニング（STEP 1 正式名称の確認 → STEP 2 支配関係・株主構成の確認 → STEP 3 リスト照合。STEP 1・2 は各自で調べた結果を画面に入力し、生成AI用プロンプトのコピーと回答の貼り付けによる自動入力ができる。STEP 3 は取引先と親会社・株主をまとめて照合する。入力内容は sessionStorage に保持し、サーバーには STEP 3 の照合だけを記録する。文言・参照先・プロンプトは `frontend/src/screening/guide.ts`）/ 定期スクリーニング（差分・実行履歴・今すぐ実行）/ 取引先（一覧・登録・編集・無効化）/ リスト取込（ソース・ジョブ履歴・登録・削除履歴・エントリ）/ 照合履歴。
+取引先調査（需要者審査の情報整理。下記「取引先調査」）/ リスト照合（取引先調査の照合対象または直接入力で照合）/ 定期スクリーニング（差分・実行履歴・今すぐ実行）/ 取引先（一覧・登録・編集・無効化）/ リスト取込（ソース・ジョブ履歴・登録・削除履歴・エントリ）/ 照合履歴。
 ロールが足りない操作のボタンは画面に出さない（最終的な判定は API 側で行う）。
+
+
+## 取引先調査（需要者審査の情報整理）
+
+- **項目定義は 1 か所**: `backend/app/dossier/definition.py`。画面（`GET /api/dossiers/definition`）・生成AIプロンプト・PDF がこの定義から作られる。セクションは `source: "ai"`（公開情報。AI 用プロンプトを出す）と `"internal"`（社内情報。プロンプトに一切入れない）に分かれる。
+- **内容はサーバーに保存しない**: 作業中はブラウザの sessionStorage、保存は利用者の手元の JSON。読み込み時は `POST /api/dossiers/normalize` で検証し、定義にない項目・不正な値を落とす（`schema_version` が新しすぎるものは拒否）。
+- **PDF はサーバー生成**: `POST /api/dossiers/report.pdf` で Jinja2 → WeasyPrint（Noto Sans CJK）。正規化した内容の正準 JSON の SHA-256 を PDF に印字し、`report_exports`（追記専用。出力者・日時・ハッシュ・未確認セクション・照合件数）に記録する。手元の JSON/PDF がどの出力に当たるかを後から照合できる。
+- **人による確認**: AI セクションごとに `verification {by, at, hash}` を持つ。hash は確認時点の値の正準 JSON（キー順・区切り文字なし）の SHA-256 で、フロント（`frontend/src/dossier/hash.ts`）とバックエンド（`model.section_hash`）で同じテストベクタを使って一致を保証する。値が変わると PDF 上は「確認後に変更あり」になる（画面では編集時に確認を自動解除）。
+- **照合結果**: リスト照合タブの結果（判定・上位候補・照合履歴ID・照合に使ったリストの取込日時）を `screening` としてドキュメントに持つ。入力が変わった対象の結果は「要再照合」とし、PDF には載せない。
+- **審査結論・承認**は判断をシステムに持たせないため、PDF 上の記入欄のみ。

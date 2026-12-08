@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.dossier_routes import router as dossier_router
 from app.api.routes import router
 from app.config import get_settings
 from app.db import init_db
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Mock-User", "X-Mock-Roles"],
+        expose_headers=["Content-Disposition", "X-Content-SHA256"],
     )
 
     @app.middleware("http")
@@ -67,6 +69,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "internal error", "request_id": rid})
 
     app.include_router(router)
+    app.include_router(dossier_router)
     return app
 
 

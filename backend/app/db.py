@@ -98,7 +98,7 @@ _EXTRA_DDL = [
     """,
 ]
 
-_APPEND_ONLY_TABLES = ["list_entry_changes", "screening_results", "screening_deltas", "adhoc_screening_logs", "notification_logs"]
+_APPEND_ONLY_TABLES = ["report_exports", "list_entry_changes", "screening_results", "screening_deltas", "adhoc_screening_logs", "notification_logs"]
 _FINISH_ONCE_TABLES = ["ingestion_job_runs", "screening_runs"]
 
 

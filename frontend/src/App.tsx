@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { initAuth, isMock, mockIdentity, setMockIdentity, userManager } from "./auth";
-import AdhocScreening from "./pages/AdhocScreening";
 import Counterparties from "./pages/Counterparties";
+import Dossier from "./pages/Dossier";
 import History from "./pages/History";
 import Lists from "./pages/Lists";
+import ListScreening from "./pages/ListScreening";
 import PeriodicScreening from "./pages/PeriodicScreening";
 import type { Me } from "./types";
 
 const TABS = [
-  ["adhoc", "即時スクリーニング"],
+  ["dossier", "取引先調査"],
+  ["screening", "リスト照合"],
   ["periodic", "定期スクリーニング"],
   ["counterparties", "取引先"],
   ["lists", "リスト取込"],
@@ -21,7 +23,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [state, setState] = useState<"loading" | "login" | "ready" | "error">("loading");
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("adhoc");
+  const [tab, setTab] = useState<Tab>("dossier");
   const started = useRef(false);
 
   useEffect(() => {
@@ -58,6 +60,10 @@ export default function App() {
     );
 
   const roles = new Set(me.effective_roles);
+  const go = (t: Tab) => {
+    setTab(t);
+    window.scrollTo({ top: 0 });
+  };
   const isOperator = roles.has("screener_operator");
   const isAdmin = roles.has("screener_admin");
 
@@ -97,7 +103,10 @@ export default function App() {
       {isMock && <div className="warn-banner">AUTH_MODE=mock: 認証バイパス中（開発専用）</div>}
       {roles.size === 0 && <div className="error">このユーザーには screener_* ロールが割り当てられていません。</div>}
       <main>
-        {roles.size > 0 && tab === "adhoc" && <AdhocScreening canRun={isOperator} />}
+        {roles.size > 0 && tab === "dossier" && <Dossier username={me.username} onGoScreening={() => go("screening")} />}
+        {roles.size > 0 && tab === "screening" && (
+          <ListScreening username={me.username} canRun={isOperator} onGoDossier={() => go("dossier")} />
+        )}
         {roles.size > 0 && tab === "periodic" && <PeriodicScreening canRun={isOperator} />}
         {roles.size > 0 && tab === "counterparties" && <Counterparties canEdit={isOperator} canDelete={isAdmin} />}
         {roles.size > 0 && tab === "lists" && <Lists canIngest={isAdmin} />}

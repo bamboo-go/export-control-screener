@@ -229,3 +229,26 @@ class NotificationLog(Base):
     title: Mapped[str] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+# ---------------------------------------------------------------------------
+# D. 取引先調査レポート
+# ---------------------------------------------------------------------------
+class ReportExport(Base):
+    """取引先調査レポート（PDF）の出力記録（追記専用）。
+
+    調査内容そのものは保存せず、内容のハッシュ値だけを残す。PDF にも同じ値を印字するので、
+    手元の JSON/PDF がどの出力に当たるかを後から照合できる。
+    """
+
+    __tablename__ = "report_exports"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(64), index=True)
+    subject_name: Mapped[str] = mapped_column(Text)
+    schema_version: Mapped[int] = mapped_column(Integer)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    unverified_sections: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    screening_count: Mapped[int] = mapped_column(Integer)
+    exported_by: Mapped[str] = mapped_column(String(255), index=True)
+    exported_at: Mapped[datetime] = mapped_column(TS, server_default=func.now(), index=True)

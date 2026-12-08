@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>取引先調査レポート {{ subject }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 15mm 20mm 15mm;
+    @top-left { content: "需要者審査 取引先調査レポート"; font-size: 8pt; color: #666; }
+    @top-right { content: "{{ subject|css_str }}"; font-size: 8pt; color: #666; }
+    @bottom-left { content: "文書ID {{ doc.document_id|css_str }}　出力 {{ fmt(exported_at)|css_str }}（{{ exported_by|css_str }}）"; font-size: 7pt; color: #666; }
+    @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #666; }
+  }
+  body { font-family: "Noto Sans CJK JP", "Noto Sans JP", sans-serif; font-size: 9pt; color: #1f2933; line-height: 1.5; }
+  h1 { font-size: 16pt; margin: 0 0 2mm; }
+  h2 { font-size: 11.5pt; margin: 7mm 0 2mm; padding: 1.5mm 2.5mm; background: #102a43; color: #fff; break-after: avoid; }
+  h3 { font-size: 9.5pt; margin: 3mm 0 1mm; break-after: avoid; }
+  .subject { font-size: 13pt; font-weight: bold; margin-bottom: 3mm; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 2mm; }
+  th, td { border: 0.3mm solid #c5ccd6; padding: 1.2mm 2mm; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+  th { background: #eef1f5; font-weight: bold; }
+  table.kv th { width: 32%; }
+  tr { break-inside: avoid; }
+  .meta td, .meta th { font-size: 8pt; }
+  .badge { display: inline-block; padding: 0.3mm 2mm; border-radius: 2mm; font-size: 8pt; font-weight: bold; }
+  .ok { background: #e3f4e4; color: #2e7d32; }
+  .ng { background: #fde0e0; color: #c62828; }
+  .warn { background: #fff1d6; color: #9a5b00; }
+  .muted { color: #6b7785; }
+  .src { font-size: 8pt; color: #3e4c59; white-space: pre-wrap; }
+  .pre { white-space: pre-wrap; }
+  .verify { font-size: 8.5pt; margin-bottom: 1.5mm; }
+  .box { border: 0.4mm solid #9fb3c8; padding: 2.5mm 3mm; margin: 3mm 0; }
+  .sign td { height: 12mm; }
+  .small { font-size: 8pt; }
+</style>
+</head>
+<body>
+
+<h1>需要者審査 取引先調査レポート</h1>
+<div class="subject">{{ subject }}</div>
+
+<table class="meta kv">
+  <tr><th>文書ID</th><td>{{ doc.document_id }}</td></tr>
+  <tr><th>作成</th><td>{{ doc.created_by or '-' }}　{{ fmt(doc.created_at) }}（最終更新 {{ fmt(doc.updated_at) }}）</td></tr>
+  <tr><th>出力</th><td>{{ exported_by }}　{{ fmt(exported_at) }}（{{ tz_name }}）</td></tr>
+  <tr><th>内容のハッシュ値（SHA-256）</th><td class="small">{{ sha256 }}</td></tr>
+  <tr><th>受け取った情報</th><td>{{ doc.received.name or '-' }}／{{ doc.received.country or '-' }}／{{ doc.received.address or '-' }}</td></tr>
+</table>
+
+<div class="box">
+  <h3>要約</h3>
+  <table class="kv">
+    <tr><th>AIで収集した情報の確認</th><td>
+      {% if summary.unverified %}<span class="badge warn">未確認あり</span> {{ summary.unverified|join('、') }}
+      {% else %}<span class="badge ok">すべて確認済</span>{% endif %}
+    </td></tr>
+    <tr><th>リスト照合</th><td>
+      {% if doc.screening %}
+        {% for lv in ['HIGH', 'MEDIUM', 'NONE'] %}{{ lv }} {{ summary.screening_levels.get(lv, 0) }} 件{% if not loop.last %}／{% endif %}{% endfor %}
+        {% if summary.screening_levels.get('HIGH') or summary.screening_levels.get('MEDIUM') %} <span class="badge ng">要確認</span>{% endif %}
+      {% else %}<span class="badge warn">未実施</span>{% endif %}
+    </td></tr>
+    <tr><th>懸念のチェック</th><td>
+      該当 {{ summary.concern_hits }} 件／未確認・未回答 {{ summary.concern_unknown }} 件
+      {% if summary.concern_hits %} <span class="badge ng">該当あり</span>{% endif %}
+    </td></tr>
+  </table>
+</div>
+
+{% for s in sections %}
+  {% set data = doc.sections.get(s.id) %}
+  {% set values = data.values if data else {} %}
+  <h2>{{ loop.index }}. {{ s.title }}　<span class="small">{{ '公開情報' if s.source == 'ai' else '社内情報' }}</span></h2>
+  {% if s.source == 'ai' %}
+    {% set st = statuses[s.id] %}
+    <div class="verify">
+      人による確認:
+      {% if st == 'VERIFIED' %}<span class="badge ok">確認済</span> {{ data.verification.by }}　{{ fmt(data.verification.at) }}
+      {% else %}<span class="badge warn">{{ status_label[st] }}</span>{% endif %}
+    </div>
+  {% endif %}
+
+  {% set scalars = s.fields|selectattr('type', 'in', ['text', 'textarea', 'select'])|list %}
+  {% if scalars %}
+  <table class="kv">
+    {% for f in scalars %}
+    <tr><th>{{ f.label }}</th><td class="pre">{{ values.get(f.id) or '—' }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  {% for f in s.fields if f.type == 'table' %}
+    <h3>{{ f.label }}</h3>
+    {% set rows = values.get(f.id) or [] %}
+    {% if rows %}
+    <table>
+      <tr>{% for c in f.columns %}<th>{{ c.label }}</th>{% endfor %}</tr>
+      {% for r in rows %}<tr>{% for c in f.columns %}<td>{{ r.get(c.id) or '' }}</td>{% endfor %}</tr>{% endfor %}
+    </table>
+    {% else %}<p class="muted">記載なし</p>{% endif %}
+  {% endfor %}
+
+  {% for f in s.fields if f.type == 'checklist' %}
+    {% set answers = values.get(f.id) or {} %}
+    <table>
+      <tr><th>{{ f.label }}</th><th style="width: 22%">回答</th></tr>
+      {% for i in f['items'] %}
+        {% set a = answers.get(i.id) or '未回答' %}
+        <tr><td>{{ i.label }}</td><td>{% if a == '該当' %}<span class="badge ng">該当</span>{% elif a == '非該当' %}非該当{% else %}<span class="badge warn">{{ a }}</span>{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+  {% endfor %}
+
+  {% if data and data.sources %}
+    <div class="src"><b>情報源:</b> {{ data.sources }}</div>
+  {% endif %}
+{% endfor %}
+
+<h2>{{ sections|length + 1 }}. リスト照合の結果</h2>
+{% if doc.screening %}
+<table>
+  <tr><th>区分</th><th>照合した名称</th><th>国</th><th>判定</th><th>最高スコア</th><th>照合日時・照合者</th><th>履歴ID</th></tr>
+  {% for e in doc.screening %}
+  <tr>
+    <td>{{ e.kind }}</td>
+    <td>{{ e.name }}{% if e.aliases %}<div class="small muted">別名: {{ e.aliases|join(' / ') }}</div>{% endif %}</td>
+    <td>{{ e.country or '-' }}</td>
+    <td>{% if e.level in ['HIGH', 'MEDIUM'] %}<span class="badge ng">{{ e.level }}</span>{% else %}<span class="badge ok">{{ e.level }}</span>{% endif %}</td>
+    <td>{{ '%.3f'|format(e.top_score) }}</td>
+    <td class="small">{{ fmt(e.screened_at) }}<br>{{ e.screened_by }}</td>
+    <td>{{ e.log_id or '-' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% for e in doc.screening if e.candidates %}
+  <h3>候補: {{ e.name }}</h3>
+  <table>
+    <tr><th>リスト</th><th>ID</th><th>登録名</th><th>国</th><th>一致種別</th><th>スコア</th><th>判定</th></tr>
+    {% for c in e.candidates %}
+    <tr><td>{{ c.list_source }}</td><td class="small">{{ c.source_entry_id }}</td><td>{{ c.primary_name }}</td><td>{{ c.country or '-' }}</td><td>{{ c.match_type }}</td><td>{{ '%.3f'|format(c.score) }}</td><td>{{ c.level }}</td></tr>
+    {% endfor %}
+  </table>
+{% endfor %}
+{% set first = doc.screening[0] %}
+{% if first.lists_as_of %}
+<p class="small muted">照合に使ったリストの取込日時（初回照合時点）:
+  {% for k, v in first.lists_as_of|dictsort %}{{ k }} {{ fmt(v) }}{% if not loop.last %}／{% endif %}{% endfor %}</p>
+{% endif %}
+{% else %}
+<p><span class="badge warn">未実施</span> リスト照合が行われていません。</p>
+{% endif %}
+
+<h2>{{ sections|length + 2 }}. 審査結論・承認</h2>
+<p class="small muted">この欄は紙面上で記入・押印してください（システムでは判定しません）。</p>
+<table class="sign">
+  <tr><th style="width: 20%">審査結論</th><td colspan="3">□ 問題なし　　□ 条件付きで可　　□ 上申が必要　　□ 取引不可</td></tr>
+  <tr><th>条件・コメント</th><td colspan="3"></td></tr>
+  <tr><th>審査者</th><td></td><th style="width: 15%">日付</th><td style="width: 25%"></td></tr>
+  <tr><th>承認者</th><td></td><th>日付</th><td></td></tr>
+</table>
+
+</body>
+</html>
